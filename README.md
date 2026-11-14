@@ -162,6 +162,18 @@ journalctl --user -u presshold.service -f
 
 Tested on Hyprland. Reports from other environments welcome.
 
+### 7.1. Sway: keys stop typing after a restart
+
+If presshold starts while you hold a key, Sway can think that the key is still down, and that key then stops typing. To fix this, reset each keyboard that presshold grabs. The names are in the `Grabbed …` lines of `journalctl --user -u presshold`:
+
+```bash
+# Find the identifiers
+swaymsg -t get_inputs -r | jq -r '.[] | select(.type == "keyboard") | "\(.identifier)  \(.name)"'
+
+# Reset one device (repeat for each grabbed keyboard)
+swaymsg input "1:1:kanata" events disabled; swaymsg input "1:1:kanata" events enabled
+```
+
 ## 8. Uninstalling
 
 ```bash
