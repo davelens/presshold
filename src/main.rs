@@ -428,6 +428,15 @@ fn cursor_pos() -> (i32, i32) {
         }
     }
 
+    // Sway cannot report the pointer and XWayland's copy goes stale, so centre on the focused output.
+    if std::env::var("SWAYSOCK").is_ok() {
+        if let Ok(out) = process::Command::new("swaymsg").args(["-t", "get_outputs", "-r"]).output() {
+            if let Some(pos) = focused_output_centre(&String::from_utf8_lossy(&out.stdout)) {
+                return pos;
+            }
+        }
+    }
+
     // X11 / XWayland fallback
     if let Ok(out) = process::Command::new("xdotool").arg("getmouselocation").output() {
         if let Ok(s) = std::str::from_utf8(&out.stdout) {
@@ -443,6 +452,32 @@ fn cursor_pos() -> (i32, i32) {
     }
 
     (960, 540)
+}
+
+/// Centre of the focused output's `rect` in `swaymsg -t get_outputs` JSON.
+// shortcut: string parsing instead of serde_json, upgrade if more sway IPC data is needed.
+fn focused_output_centre(json: &str) -> Option<(i32, i32)> {
+    let json: String = json.split_whitespace().collect();
+    let output = json.split("\"type\":\"output\"").find(|o| o.contains("\"focused\":true"))?;
+    let rect = output.split("\"rect\":{").nth(1)?.split('}').next()?;
+    let field = |k: &str| {
+        rect.split(',')
+            .find_map(|kv| kv.strip_prefix(&format!("\"{k}\":"))?.parse::<i32>().ok())
+    };
+    Some((field("x")? + field("width")? / 2, field("y")? + field("height")? / 2))
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn focused_output_centre() {
+        let json = r#"[
+          { "type": "output", "rect": { "x": 0, "y": 0, "width": 1920, "height": 1200 }, "focused": false },
+          { "type": "output", "rect": { "x": 1920, "y": 0, "width": 2560, "height": 1440 }, "focused": true }
+        ]"#;
+        assert_eq!(super::focused_output_centre(json), Some((3200, 720)));
+        assert_eq!(super::focused_output_centre("[]"), None);
+    }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
