@@ -7,8 +7,9 @@ use std::thread;
 
 // ── Discovery ────────────────────────────────────────────────────────────────
 
-/// Return all physical keyboard devices (devices that have A-Z keys).
-/// Virtual/uinput devices are excluded — they have no physical path.
+/// Return all keyboard devices (devices that have A-Z keys).
+/// Virtual devices from remappers (kanata, keyd, ...) are included, because they
+/// grab the physical keyboard and re-emit its keys.
 pub fn find_keyboards() -> Vec<Device> {
     evdev::enumerate()
         .filter_map(|(path, dev)| {
@@ -18,10 +19,11 @@ pub fn find_keyboards() -> Vec<Device> {
             if !has_letters {
                 return None;
             }
-            // Skip uinput virtual devices — they have an empty physical path.
-            let phys = dev.physical_path().unwrap_or_default();
-            if phys.is_empty() {
-                debug!("Skipping virtual device: {} ({})", dev.name().unwrap_or("?"), path.display());
+            // Skip our own passthrough (also stale ones from a crashed run) and
+            // ydotoold, which we inject through; reading them would loop.
+            let name = dev.name().unwrap_or_default();
+            if name == "presshold-passthrough" || name.starts_with("ydotoold") {
+                debug!("Skipping virtual device: {name} ({})", path.display());
                 return None;
             }
             info!("Found keyboard: {} ({})", dev.name().unwrap_or("?"), path.display());
